@@ -8,28 +8,39 @@ const MedicineAlerts = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    const fetchAlerts = async () => {
-      if (!token) return;
-      try {
-        const res = await fetch(
-          `${API_BASE}/get_medicines.php?token=${encodeURIComponent(token)}&type=alerts`,
-          { credentials: "include" },
-        );
-        const data = await res.json();
-        if (data.success) {
-          setAlerts(data.alerts || []);
-        } else {
-          setError(data.error || "Failed to fetch alerts");
-        }
-      } catch (e) {
-        setError(e.message);
-      } finally {
-        setLoading(false);
+  // fetch alerts function reused by effect and external triggers
+  const fetchAlerts = async () => {
+    if (!token) return;
+    try {
+      setLoading(true);
+      const res = await fetch(
+        `${API_BASE}/get_medicines.php?token=${encodeURIComponent(token)}&type=alerts`,
+        { credentials: "include" },
+      );
+      const data = await res.json();
+      if (data.success) {
+        setAlerts(data.alerts || []);
+        setError(null);
+      } else {
+        setError(data.error || "Failed to fetch alerts");
       }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAlerts();
+
+    const handler = () => {
+      fetchAlerts();
     };
 
-    fetchAlerts();
+    // listen for save events from scanner to refresh alerts immediately
+    window.addEventListener("medicineSaved", handler);
+    return () => window.removeEventListener("medicineSaved", handler);
   }, [token]);
 
   if (loading) return <div>Loading alerts...</div>;

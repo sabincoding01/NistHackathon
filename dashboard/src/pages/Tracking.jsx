@@ -37,7 +37,7 @@ export default function Tracking() {
         // Send arrival email
         sendArrivalEmail();
       }
-    }, 12000);
+    }, 10000);
 
     return () => clearInterval(interval);
   }, [pickupCoords, hospitalCoords]);

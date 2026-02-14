@@ -18,7 +18,6 @@ export default function AmbulanceForm() {
   // Generic location search
   const searchLocation = async (value, setSuggestions) => {
     if (value.length < 3) return;
-
     try {
       const res = await fetch(
         `https://nominatim.openstreetmap.org/search?q=${value}, Nepal&format=json`,
@@ -67,24 +66,38 @@ export default function AmbulanceForm() {
 
   // Validation helpers
   const isValidName = (value) => /^[a-zA-Z\s]{2,50}$/.test(value);
-  const isValidContact = (value) => /^(\+?977)?-?\d{7,10}$/.test(value); // Nepal phone number format
+  const isValidContact = (value) => /^\d{10}$/.test(value); // Exactly 10 digits
+  const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); // basic email regex
 
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    if (
-      !name ||
-      !isValidName(name) ||
-      !contact ||
-      !isValidContact(contact) ||
-      !pickupCoords ||
-      !hospitalCoords ||
-      !email
-    ) {
-      alert("Please fill all required fields correctly.");
+    if (!name || !isValidName(name)) {
+      alert("Please enter a valid name (letters and spaces only).");
       return;
     }
 
+    if (!contact || !isValidContact(contact)) {
+      alert("Please enter a valid 10-digit contact number.");
+      return;
+    }
+
+    if (!pickup || !pickupCoords) {
+      alert("Please select a valid pickup location from suggestions.");
+      return;
+    }
+
+    if (!hospital || !hospitalCoords) {
+      alert("Please select a valid hospital from suggestions.");
+      return;
+    }
+
+    if (!email || !isValidEmail(email)) {
+      alert("Please enter a valid email address.");
+      return;
+    }
+
+    // All validations passed
     navigate("/tracking", {
       state: {
         name,
@@ -125,7 +138,7 @@ export default function AmbulanceForm() {
           value={contact}
           onChange={(e) => setContact(e.target.value)}
           className="w-full border p-3 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-red-400 transition"
-          placeholder="Contact Number"
+          placeholder="Contact Number (10 digits)"
           required
         />
 

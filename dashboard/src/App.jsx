@@ -17,6 +17,7 @@ import AmbulanceForm from "./components/AmbulanceForm";
 
 import Tracking from "./pages/Tracking";
 import SymptomChecker from "./pages/SymptomChecker";
+import Scanner from "./pages/Scanner";
 
 // Wrapper component to handle URL parameters
 function AppContent() {
@@ -57,6 +58,7 @@ function AppContent() {
         <Route path="/tracking" element={<Tracking />} />
         <Route path="/ambulance-booking" element={<AmbulanceForm />} />
         <Route path="/symptom-checker" element={<SymptomChecker />} />
+        <Route path="/scanner" element={<Scanner />} />
       </Routes>
       <Footer />
     </>

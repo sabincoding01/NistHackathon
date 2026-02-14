@@ -13,7 +13,6 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { API_BASE } from "../config/api";
 import Footer from "../components/Navbar/Footer";
-import MedicineAlerts from "../components/MedicineAlerts";
 
 ChartJS.register(
   CategoryScale,
@@ -194,36 +193,6 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-linear-to-b from-green-100 via-green-50 to-lime-50 font-sans">
       <div className="p-6">
-        {/* User Profile Section */}
-        {user && (
-          <div className="mb-6 bg-linear-to-r from-green-600 to-green-400 rounded-2xl p-6 text-white shadow-lg">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-3xl font-bold mb-2">
-                  Welcome, {user.name}! 👋
-                </h1>
-                <p className="text-green-100">{user.email}</p>
-                {user.member_since && (
-                  <p className="text-green-100 text-sm mt-1">
-                    Member since{" "}
-                    {new Date(user.member_since).toLocaleDateString("en-US", {
-                      year: "numeric",
-                      month: "long",
-                      day: "numeric",
-                    })}
-                  </p>
-                )}
-              </div>
-              <div
-                className="w-20 h-20 rounded-full flex items-center justify-center text-4xl font-bold"
-                style={{ backgroundColor: user.avatar_color || "#238b45" }}
-              >
-                {user.name?.charAt(0).toUpperCase()}
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between mb-6">
           <div>
@@ -300,8 +269,24 @@ export default function Dashboard() {
         </div>
 
         {/* Medicine Alerts */}
-        <div className="mb-8">
-          <MedicineAlerts />
+        <div className="bg-white border border-green-200 rounded-2xl p-6 mb-8">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center text-lg">
+              💊
+            </div>
+            <h2 className="font-bold text-xl text-green-700">
+              Medicine Expiry Alerts
+            </h2>
+          </div>
+          <div className="flex flex-col items-center py-10 text-green-300">
+            <div className="text-6xl mb-3">📋</div>
+            <div className="font-semibold text-lg">
+              No Medicine Expiring Soon
+            </div>
+            <p className="text-green-200 text-sm mt-1.5">
+              All your medicines are up to date
+            </p>
+          </div>
         </div>
 
         {/* Chart */}

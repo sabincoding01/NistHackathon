@@ -45,7 +45,7 @@ export default function MapView({ pickup, hospital }) {
 
     let segment = 0;
     let progress = 0;
-    const duration = 120000; // 2 minutes total
+    const duration = 90000; // 2 minutes total
     const segmentDuration = duration / (routeCoords.length - 1);
     let lastTime = null;
 
