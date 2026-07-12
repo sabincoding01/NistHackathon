@@ -1,0 +1,11 @@
+{
+  "name": "eco-vital-healthcare",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "npm run dev --prefix dashboard",
+    "build": "npm run build --prefix dashboard",
+    "install": "npm install --prefix dashboard",
+    "preview": "npm run preview --prefix dashboard"
+  }
+}

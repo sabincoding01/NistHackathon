@@ -1,102 +1,85 @@
-import React, {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-  useCallback,
-} from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import {
+  onAuthStateChanged,
+  signOut,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signInWithPopup,
+} from "firebase/auth";
+import { auth, googleProvider } from "../firebase/config";
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
+  const [user, setUser] = useState(null);          // Firebase user object (enriched)
   const [isInitialized, setIsInitialized] = useState(false);
 
-  // Initialize from localStorage on mount
+  // Listen to Firebase auth state
   useEffect(() => {
-    try {
-      const storedToken = localStorage.getItem("rs_token");
-      const storedUser = localStorage.getItem("rs_user");
-
-      if (storedToken) {
-        setToken(storedToken);
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) {
+        setUser({
+          uid: firebaseUser.uid,
+          name: firebaseUser.displayName || firebaseUser.email.split("@")[0],
+          email: firebaseUser.email,
+          photoURL: firebaseUser.photoURL || null,
+        });
+      } else {
+        setUser(null);
       }
-
-      if (storedUser) {
-        setUser(JSON.parse(storedUser));
-      }
-    } catch (e) {
-      console.error("Error loading session:", e);
-      localStorage.removeItem("rs_token");
-      localStorage.removeItem("rs_user");
-    } finally {
       setIsInitialized(true);
-    }
+    });
+    return unsub;
   }, []);
 
-  // Listen for storage changes in other tabs
-  useEffect(() => {
-    const handleStorageChange = (e) => {
-      if (e.key === "rs_token") {
-        if (e.newValue) {
-          setToken(e.newValue);
-        } else {
-          setToken(null);
-        }
-      } else if (e.key === "rs_user") {
-        if (e.newValue) {
-          try {
-            setUser(JSON.parse(e.newValue));
-          } catch (err) {
-            console.error("Error parsing user from storage:", err);
-          }
-        } else {
-          setUser(null);
-        }
-      }
-    };
-
-    window.addEventListener("storage", handleStorageChange);
-    return () => window.removeEventListener("storage", handleStorageChange);
+  // Email + Password Sign In
+  const loginWithEmail = useCallback(async (email, password) => {
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    return cred.user;
   }, []);
 
-  // Persist token to localStorage
-  useEffect(() => {
-    if (isInitialized) {
-      if (token) {
-        localStorage.setItem("rs_token", token);
-      } else {
-        localStorage.removeItem("rs_token");
-      }
-    }
-  }, [token, isInitialized]);
-
-  // Persist user to localStorage
-  useEffect(() => {
-    if (isInitialized) {
-      if (user) {
-        localStorage.setItem("rs_user", JSON.stringify(user));
-      } else {
-        localStorage.removeItem("rs_user");
-      }
-    }
-  }, [user, isInitialized]);
-
-  // Memoize login to prevent infinite loops
-  const login = useCallback((userData, userToken) => {
-    setUser(userData);
-    setToken(userToken);
+  // Email + Password Register
+  const registerWithEmail = useCallback(async (name, email, password) => {
+    const cred = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(cred.user, { displayName: name });
+    // Force refresh so displayName is reflected immediately
+    setUser({
+      uid: cred.user.uid,
+      name,
+      email: cred.user.email,
+      photoURL: null,
+    });
+    return cred.user;
   }, []);
 
-  // Memoize logout to prevent infinite loops
-  const logout = useCallback(() => {
+  // Google Sign In
+  const loginWithGoogle = useCallback(async () => {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  }, []);
+
+  // Sign Out
+  const logout = useCallback(async () => {
+    await signOut(auth);
     setUser(null);
-    setToken(null);
   }, []);
+
+  // token kept for backward compat with Firestore calls
+  const token = user ? user.uid : null;
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isInitialized }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        isInitialized,
+        loginWithEmail,
+        registerWithEmail,
+        loginWithGoogle,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -104,7 +87,7 @@ export const AuthProvider = ({ children }) => {
 
 export const useAuth = () => {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within an AuthProvider");
+  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
 };
 

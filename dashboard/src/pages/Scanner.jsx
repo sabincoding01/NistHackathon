@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { X } from "lucide-react";
+import { X, CheckCircle } from "lucide-react";
 import jsQR from "jsqr";
+import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
+import { medicineService } from "../firebase/firestore";
 
 export default function Scanner() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const rafRef = useRef(null);
@@ -13,24 +16,16 @@ export default function Scanner() {
   const [scannedText, setScannedText] = useState("");
   const [isScanning, setIsScanning] = useState(true);
   const [error, setError] = useState(null);
-  const [fetchedData, setFetchedData] = useState(null);
-  const [parsed, setParsed] = useState({
-    medicine_name: "",
-    expiry_date: "",
-    usage: "",
-  });
-  const [loading, setLoading] = useState(false);
-  const { token } = useAuth();
+  const [saved, setSaved] = useState(false);
+  const [parsed, setParsed] = useState({ medicine_name: "", expiry_date: "", usage: "" });
+  const [manualMode, setManualMode] = useState(false);
 
   // Start camera
   useEffect(() => {
     let mounted = true;
-
     async function startCamera() {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
-        });
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
         if (!mounted) return;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -38,18 +33,12 @@ export default function Scanner() {
           scanLoop();
         }
       } catch (e) {
-        setError("Camera access denied or unavailable");
-        console.error(e);
+        setError("Camera access denied or unavailable. Use manual entry below.");
+        setManualMode(true);
       }
     }
-
     startCamera();
-
-    return () => {
-      mounted = false;
-      stopStream();
-      cancelAnimationFrame(rafRef.current);
-    };
+    return () => { mounted = false; stopStream(); cancelAnimationFrame(rafRef.current); };
   }, []);
 
   const stopStream = () => {
@@ -63,338 +52,181 @@ export default function Scanner() {
     const video = videoRef.current;
     if (!canvas || !video) return;
     const ctx = canvas.getContext("2d");
-
     const loop = () => {
-      if (video.videoWidth === 0 || video.videoHeight === 0) {
-        rafRef.current = requestAnimationFrame(loop);
-        return;
-      }
-
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      if (video.videoWidth === 0) { rafRef.current = requestAnimationFrame(loop); return; }
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
       try {
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(imageData.data, imageData.width, imageData.height);
-
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(img.data, img.width, img.height);
         if (code?.data) {
           setScannedText(code.data);
           setIsScanning(false);
           stopStream();
-          handleFetchOrDisplay(code.data);
+          setParsed(parseText(code.data));
           return;
         }
-      } catch (e) {
-        console.error("QR scan error:", e);
-      }
-
+      } catch {}
       rafRef.current = requestAnimationFrame(loop);
     };
-
     rafRef.current = requestAnimationFrame(loop);
   };
 
-  // Fetch page content via backend (avoids CORS), then parse medicine info
-  const handleFetchOrDisplay = async (text) => {
-    setFetchedData(null);
-    setParsed({ medicine_name: "", expiry_date: "", usage: "" });
-    setLoading(false);
-    setError(null);
-
-    try {
-      const url = new URL(text); // throws if not a valid URL
-      setLoading(true);
-
-      const res = await fetch(
-        "/rapid-stack--backend/api/fetch_url_content.php",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: url.href }),
-          credentials: "include",
-        },
-      );
-
-      const data = await res.json();
-      if (!data.success) {
-        // fallback to showing url
-        setFetchedData({ url: url.href });
-        return;
-      }
-
-      setFetchedData({ url: url.href, title: data.title });
-
-      // combine title + text for parsing
-      const targetText = (data.title || "") + "\n" + (data.text || "");
-      const parsedFromPage = parseFromRawText(targetText);
-      setParsed(parsedFromPage);
-    } catch (e) {
-      // Not a URL or fetch failed
-      // Try to parse the scanned text directly (could be JSON or plain text)
-      try {
-        // If it's JSON, parse and try to extract fields
-        const maybeJson = JSON.parse(text);
-        // flatten common keys
-        const jname =
-          maybeJson.name ||
-          maybeJson.medicine ||
-          maybeJson.product ||
-          maybeJson.title ||
-          "";
-        const jexpiry =
-          maybeJson.expiry || maybeJson.expiry_date || maybeJson.expires || "";
-        const jusage =
-          maybeJson.use || maybeJson.usage || maybeJson.indication || "";
-        if (jname || jexpiry || jusage) {
-          setParsed({
-            medicine_name: jname,
-            expiry_date: jexpiry,
-            usage: jusage,
-          });
-          setFetchedData({ text: "json" });
-        } else {
-          // fallback to raw text parsing
-          const parsedRaw = parseFromRawText(text);
-          setParsed(parsedRaw);
-          setFetchedData({ text: true });
-        }
-      } catch (jerr) {
-        // not JSON -- parse raw text for labels
-        const parsedRaw = parseFromRawText(text);
-        setParsed(parsedRaw);
-        setFetchedData({ text: true });
-      }
-      console.warn("Fetch failed or not a URL:", e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Helper: parse medicine info from raw text (page text or scanned text)
-  const parseFromRawText = (targetText) => {
+  const parseText = (text) => {
     const out = { medicine_name: "", expiry_date: "", usage: "" };
-    if (!targetText || typeof targetText !== "string") return out;
-
-    // parse expiry date (YYYY-MM-DD or DD/MM/YYYY)
-    const ymd = targetText.match(/(\d{4}-\d{2}-\d{2})/);
+    if (!text) return out;
+    // Try JSON first
+    try {
+      const j = JSON.parse(text);
+      out.medicine_name = j.name || j.medicine || j.product || j.title || "";
+      out.expiry_date = j.expiry || j.expiry_date || j.expires || "";
+      out.usage = j.use || j.usage || j.indication || "";
+      if (out.medicine_name || out.expiry_date) return out;
+    } catch {}
+    // Parse raw text
+    const ymd = text.match(/(\d{4}-\d{2}-\d{2})/);
     if (ymd) out.expiry_date = ymd[1];
     else {
-      const dmy = targetText.match(/(\d{2}\/\d{2}\/\d{4})/);
-      if (dmy) {
-        const parts = dmy[1].split("/");
-        out.expiry_date = `${parts[2]}-${parts[1]}-${parts[0]}`;
-      }
+      const dmy = text.match(/(\d{2}\/\d{2}\/\d{4})/);
+      if (dmy) { const p = dmy[1].split("/"); out.expiry_date = `${p[2]}-${p[1]}-${p[0]}`; }
     }
-
-    // parse medicine name
-    const nameLabel = targetText.match(
-      /(?:Medicine|Product|Drug|Name|Brand)[:\-\s]+([A-Za-z0-9\s\-(),]+)/i,
-    );
-    if (nameLabel) out.medicine_name = nameLabel[1].trim();
-    else {
-      // fallback to title-like first line
-      const firstLine = (targetText.split("\n")[0] || "").trim();
-      if (firstLine.length > 3 && firstLine.length < 80)
-        out.medicine_name = firstLine;
-    }
-
-    // parse usage/indication
-    const usageLabel = targetText.match(
-      /(?:Use|Usage|Indication|For)[:\-\s]+([^\.\n]{6,300})/i,
-    );
-    if (usageLabel) out.usage = usageLabel[1].trim();
-
+    const nl = text.match(/(?:Medicine|Product|Drug|Name|Brand)[:\-\s]+([A-Za-z0-9\s\-(,]+)/i);
+    if (nl) out.medicine_name = nl[1].trim();
+    else { const first = (text.split("\n")[0] || "").trim(); if (first.length > 2 && first.length < 80) out.medicine_name = first; }
+    const ul = text.match(/(?:Use|Usage|Indication|For)[:\-\s]+([^\.\n]{6,200})/i);
+    if (ul) out.usage = ul[1].trim();
     return out;
   };
 
-  const handleRescan = () => {
-    setScannedText("");
-    setFetchedData(null);
-    setIsScanning(true);
-    setError(null);
+  const handleSave = () => {
+    if (!user) { setError("Please log in to save medicines."); return; }
+    if (!parsed.medicine_name || !parsed.expiry_date) { setError("Name and expiry date are required."); return; }
+    medicineService.add(user.uid, {
+      medicine_name: parsed.medicine_name,
+      expiry_date: parsed.expiry_date,
+      usage: parsed.usage,
+      qr_data: scannedText,
+    });
+    setSaved(true);
+    setTimeout(() => navigate("/"), 1500);
+  };
 
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: "environment" } })
-      .then((stream) => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play();
-          scanLoop();
-        }
-      })
-      .catch(() => setError("Camera restart failed"));
+  const handleRescan = () => {
+    setScannedText(""); setParsed({ medicine_name: "", expiry_date: "", usage: "" });
+    setIsScanning(true); setError(null); setSaved(false);
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+      .then((stream) => { if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play(); scanLoop(); } })
+      .catch(() => { setError("Camera restart failed. Use manual entry."); setManualMode(true); });
   };
 
   return (
-    <div className="min-h-screen pt-16 bg-green-50">
-      <div className="max-w-xl mx-auto p-4">
-        <div className="flex justify-between items-center mb-4">
-          <h1 className="text-2xl font-bold">QR Scanner</h1>
-          <button
-            onClick={() => navigate("/")}
-            className="p-2 rounded hover:bg-gray-100"
-          >
-            <X />
+    <div className="min-h-screen bg-green-50 pt-4 pb-12">
+      <div className="max-w-xl mx-auto px-4">
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-2xl font-bold text-gray-800">📷 QR / Barcode Scanner</h1>
+          <button onClick={() => navigate("/")} className="p-2 rounded-xl hover:bg-gray-100 transition">
+            <X size={20} />
           </button>
         </div>
 
-        {error && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded">
-            {error}
-          </div>
-        )}
-
-        <div className="bg-white rounded-lg shadow overflow-hidden">
+        {/* Camera */}
+        <div className="bg-white rounded-2xl shadow border border-gray-200 overflow-hidden mb-4">
           <div className="relative bg-black aspect-video">
-            <video
-              ref={videoRef}
-              className="w-full h-full object-cover"
-              playsInline
-              muted
-            />
+            <video ref={videoRef} className="w-full h-full object-cover" playsInline muted />
             <canvas ref={canvasRef} className="hidden" />
-            {isScanning && (
+            {isScanning && !manualMode && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <div className="w-48 h-48 border-4 border-green-400 animate-pulse" />
+                <div className="w-52 h-52 border-4 border-green-400 rounded-lg animate-pulse" />
+                <div className="absolute bottom-4 left-0 right-0 text-center text-white text-sm bg-black/40 py-1">
+                  Scanning…
+                </div>
               </div>
             )}
           </div>
 
-          <div className="p-4">
-            <p className="text-sm text-gray-600 mb-2">
-              Point the camera at a QR code. It will detect automatically.
-            </p>
+          <div className="p-5">
+            {error && (
+              <div className="mb-3 p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-sm">
+                {error}
+              </div>
+            )}
 
+            <AnimatePresence>
+              {saved && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
+                  className="mb-3 p-4 bg-green-50 border border-green-200 text-green-700 rounded-xl text-sm font-semibold flex items-center gap-2"
+                >
+                  <CheckCircle size={18} /> Medicine saved successfully! Redirecting…
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Scanned text preview */}
             {scannedText && (
-              <div>
-                <div className="mb-3 p-3 bg-gray-50 rounded border border-gray-200 font-mono break-all">
-                  {scannedText}
+              <div className="mb-3 p-3 bg-gray-50 rounded-xl border border-gray-200 font-mono text-xs break-all text-gray-600">
+                {scannedText.slice(0, 120)}{scannedText.length > 120 ? "…" : ""}
+              </div>
+            )}
+
+            {/* Parsed fields — shown after scan OR manual mode */}
+            {(scannedText || manualMode) && (
+              <div className="mb-4 space-y-3">
+                <h4 className="font-semibold text-gray-700">Medicine Details</h4>
+                <div>
+                  <label className="text-xs text-gray-500 font-medium">Medicine Name *</label>
+                  <input
+                    value={parsed.medicine_name}
+                    onChange={(e) => setParsed((p) => ({ ...p, medicine_name: e.target.value }))}
+                    placeholder="e.g. Paracetamol 500mg"
+                    className="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                  />
                 </div>
-
-                {loading && (
-                  <div className="text-gray-500 mb-2">
-                    Fetching page content...
-                  </div>
-                )}
-
-                {fetchedData && (
-                  <div className="mb-3 p-3 bg-gray-50 rounded border border-gray-200 text-sm">
-                    <div className="font-medium">Source</div>
-                    <div className="break-all">{fetchedData.url}</div>
-                    {fetchedData.title && (
-                      <div className="mt-2 text-gray-600">
-                        Title: {fetchedData.title}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Parsed fields */}
-                <div className="mb-3 p-3 bg-white rounded border border-gray-200">
-                  <h4 className="font-semibold mb-2">
-                    Parsed Medicine Details
-                  </h4>
-                  <div className="text-sm text-gray-700">
-                    <div>
-                      <span className="font-medium">Name:</span>{" "}
-                      {parsed.medicine_name || "Not found"}
-                    </div>
-                    <div>
-                      <span className="font-medium">Expiry:</span>{" "}
-                      {parsed.expiry_date
-                        ? new Date(parsed.expiry_date).toLocaleDateString()
-                        : "Not found"}
-                    </div>
-                    <div>
-                      <span className="font-medium">Use:</span>{" "}
-                      {parsed.usage || "Not found"}
-                    </div>
-                  </div>
+                <div>
+                  <label className="text-xs text-gray-500 font-medium">Expiry Date *</label>
+                  <input
+                    type="date"
+                    value={parsed.expiry_date}
+                    onChange={(e) => setParsed((p) => ({ ...p, expiry_date: e.target.value }))}
+                    className="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                  />
                 </div>
-
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleRescan}
-                    className="px-4 py-2 bg-gray-100 rounded"
-                  >
-                    Rescan
-                  </button>
-                  <button
-                    onClick={async () => {
-                      if (!parsed.medicine_name || !parsed.expiry_date) {
-                        setError("Parsed name and expiry required to save");
-                        return;
-                      }
-                      setLoading(true);
-                      try {
-                        const resp = await fetch(
-                          "/rapid-stack--backend/api/save_medicine.php",
-                          {
-                            method: "POST",
-                            headers: {
-                              "Content-Type": "application/json",
-                              Authorization: `Bearer ${token}`,
-                            },
-                            credentials: "include",
-                            body: JSON.stringify({
-                              medicine_name: parsed.medicine_name,
-                              expiry_date: parsed.expiry_date,
-                              usage: parsed.usage,
-                              qr_data: scannedText,
-                            }),
-                          },
-                        );
-                        const j = await resp.json();
-                        if (j.success) {
-                          setError(null);
-                          setScannedText("");
-                          setFetchedData(null);
-                          setParsed({
-                            medicine_name: "",
-                            expiry_date: "",
-                            usage: "",
-                          });
-                          // notify other parts of the app that a medicine was saved
-                          try {
-                            const detail = {
-                              id: j.id || null,
-                              medicine_name: parsed.medicine_name,
-                              expiry_date: parsed.expiry_date,
-                              usage: parsed.usage,
-                            };
-                            window.dispatchEvent(
-                              new CustomEvent("medicineSaved", { detail }),
-                            );
-                          } catch (evtErr) {
-                            console.warn(
-                              "Could not dispatch medicineSaved event",
-                              evtErr,
-                            );
-                          }
-                          setTimeout(() => navigate("/"), 800);
-                        } else {
-                          setError(j.error || "Save failed");
-                        }
-                      } catch (err) {
-                        setError("Network error saving medicine");
-                      } finally {
-                        setLoading(false);
-                      }
-                    }}
-                    className="px-4 py-2 bg-green-500 text-white rounded disabled:opacity-60"
-                  >
-                    Save
-                  </button>
+                <div>
+                  <label className="text-xs text-gray-500 font-medium">Usage / Indication</label>
+                  <input
+                    value={parsed.usage}
+                    onChange={(e) => setParsed((p) => ({ ...p, usage: e.target.value }))}
+                    placeholder="e.g. For fever and pain"
+                    className="w-full mt-1 border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                  />
                 </div>
               </div>
             )}
 
-            {!scannedText && (
-              <div className="text-center text-gray-500 mt-4">
-                {isScanning ? "Scanning..." : "No QR detected"}
-              </div>
-            )}
+            <div className="flex gap-2">
+              {(scannedText || manualMode) && (
+                <>
+                  <button onClick={handleRescan} className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-200 transition">
+                    🔄 Rescan
+                  </button>
+                  <motion.button
+                    whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                    onClick={handleSave}
+                    className="flex-1 py-2.5 bg-green-600 text-white rounded-xl text-sm font-semibold hover:bg-green-700 transition"
+                  >
+                    💾 Save Medicine
+                  </motion.button>
+                </>
+              )}
+              {!scannedText && !manualMode && (
+                <button
+                  onClick={() => { stopStream(); setManualMode(true); setIsScanning(false); }}
+                  className="w-full py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
+                >
+                  ✏️ Enter Manually Instead
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

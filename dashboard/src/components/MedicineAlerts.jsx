@@ -1,71 +1,61 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
-import { API_BASE } from "../config/api";
+import { medicineService } from "../firebase/firestore";
+import { AlertTriangle, CheckCircle, Pill } from "lucide-react";
 
 const MedicineAlerts = () => {
-  const { token } = useAuth();
+  const { user } = useAuth();
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
 
-  // fetch alerts function reused by effect and external triggers
-  const fetchAlerts = async () => {
-    if (!token) return;
+  const fetchAlerts = useCallback(async () => {
+    if (!user?.uid) return;
     try {
       setLoading(true);
-      const res = await fetch(
-        `${API_BASE}/get_medicines.php?token=${encodeURIComponent(token)}&type=alerts`,
-        { credentials: "include" },
-      );
-      const data = await res.json();
-      if (data.success) {
-        setAlerts(data.alerts || []);
-        setError(null);
-      } else {
-        setError(data.error || "Failed to fetch alerts");
-      }
+      const expiring = await medicineService.expiringSoon(user.uid, 30);
+      setAlerts(expiring);
     } catch (e) {
-      setError(e.message);
+      console.error("Failed to fetch medicine alerts:", e);
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
 
-  useEffect(() => {
-    fetchAlerts();
+  useEffect(() => { fetchAlerts(); }, [fetchAlerts]);
 
-    const handler = () => {
-      fetchAlerts();
-    };
+  if (loading) return (
+    <div className="flex justify-center py-6">
+      <div className="w-6 h-6 border-2 border-green-200 border-t-green-600 rounded-full animate-spin" />
+    </div>
+  );
 
-    // listen for save events from scanner to refresh alerts immediately
-    window.addEventListener("medicineSaved", handler);
-    return () => window.removeEventListener("medicineSaved", handler);
-  }, [token]);
-
-  if (loading) return <div>Loading alerts...</div>;
-  if (error) return <div className="text-red-600">{error}</div>;
-  if (!alerts.length) return <div>No upcoming medicine alerts</div>;
+  if (!alerts.length) return (
+    <div className="flex flex-col items-center py-8 text-green-200">
+      <CheckCircle size={36} className="mb-2 text-green-300" />
+      <p className="font-semibold text-green-400 text-sm">No medicines expiring soon</p>
+    </div>
+  );
 
   return (
-    <div className="bg-white rounded-lg shadow p-4">
-      <h3 className="text-lg font-semibold mb-3">Medicine Expiry Alerts</h3>
-      <ul className="space-y-3">
-        {alerts.map((a) => (
-          <li key={a.id} className="flex items-center justify-between">
+    <div className="grid sm:grid-cols-2 gap-3">
+      {alerts.map((med) => {
+        const daysLeft = Math.ceil((new Date(med.expiry_date) - new Date()) / 864e5);
+        const urgent = daysLeft <= 7;
+        return (
+          <div key={med.id}
+            className={`flex items-center gap-3 p-4 rounded-xl border ${urgent ? "bg-red-50 border-red-200" : "bg-yellow-50 border-yellow-200"}`}
+          >
+            <span className="text-2xl">{urgent ? "🚨" : "⚠️"}</span>
             <div>
-              <div className="font-medium">{a.medicine_name}</div>
-              <div className="text-sm text-gray-500">
-                Expires: {new Date(a.expiry_date).toLocaleDateString()}
-              </div>
-              <div className="text-sm text-gray-500">{a.usage}</div>
+              <p className="font-semibold text-gray-800 text-sm">{med.medicine_name}</p>
+              <p className={`text-xs font-medium ${urgent ? "text-red-500" : "text-yellow-600"}`}>
+                {daysLeft < 0 ? "Expired" : daysLeft === 0 ? "Expires today" : `Expires in ${daysLeft}d`}
+                {" — "}{new Date(med.expiry_date).toLocaleDateString()}
+              </p>
             </div>
-            <div className="text-sm font-semibold text-red-600">
-              {a.alert_type === "EXPIRED" ? "Expired" : "Expiring soon"}
-            </div>
-          </li>
-        ))}
-      </ul>
+          </div>
+        );
+      })}
     </div>
   );
 };

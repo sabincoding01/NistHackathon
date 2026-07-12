@@ -1,439 +1,406 @@
-import React, { useState } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import React, { useState, useRef, useEffect } from "react";
+import { NavLink, useNavigate, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard,
-  Droplets,
-  Dumbbell,
-  Lightbulb,
-  ChevronDown,
-  Menu,
-  X,
+  LayoutDashboard, Droplets, Dumbbell, ChevronDown,
+  Menu, X, Moon, Sun, User, LogOut, Settings,
 } from "lucide-react";
 import { MdQrCodeScanner } from "react-icons/md";
 import { useAuth } from "../../context/AuthContext";
+import { useTheme } from "../../context/ThemeContext";
+import NotificationBell from "../NotificationBell";
 
-const NavBar = () => {
-  const { user, logout, token } = useAuth();
+// ─── Nav structure ────────────────────────────────────────────────────────────
+const PRIMARY = [
+  { to: "/",        label: "Dashboard", icon: "📊", end: true },
+  { to: "/water",   label: "Water",     icon: "💧" },
+  { to: "/exercise",label: "Exercise",  icon: "🏋️" },
+];
+
+const HEALTH_MENU = [
+  { to: "/sleep",     icon: "🌙", label: "Sleep Tracker",   desc: "Monitor your sleep patterns" },
+  { to: "/bmi",       icon: "⚖️", label: "BMI Calculator",  desc: "Track your body mass index" },
+  { to: "/mood",      icon: "😊", label: "Mood Tracker",    desc: "Log your daily mood" },
+  { to: "/goals",     icon: "🎯", label: "Health Goals",    desc: "Set and track your targets" },
+  { to: "/medicines", icon: "💊", label: "Medicines",       desc: "Manage expiry & reminders" },
+  { to: "/tips",      icon: "💡", label: "Wellness Tips",   desc: "AI personalised advice" },
+];
+
+const SERVICES_MENU = [
+  { to: "/symptom-checker",   icon: "🩺", label: "AI Symptom Checker",  desc: "Get instant health insights" },
+  { to: "/ambulance-booking", icon: "🚑", label: "Ambulance Booking",   desc: "Emergency services near you" },
+  { to: "/smartwatch",        icon: "⌚", label: "Smartwatch Sync",     desc: "Connect Google Fit & watch data" },
+  { to: "/scanner",           icon: "📷", label: "QR Scanner",          desc: "Scan medicine barcodes" },
+];
+
+export default function NavBar() {
+  const { user, logout } = useAuth();
+  const { dark, toggle: toggleDark } = useTheme();
   const navigate = useNavigate();
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const [openDropdown, setOpenDropdown] = useState(false);
+  const location = useLocation();
 
-  const linkStyle = ({ isActive }) =>
-    `flex items-center gap-2 py-2 px-1 text-gray-900 transition duration-300 ${
-      isActive ? "text-green-500 font-semibold" : "hover:text-green-500"
-    }`;
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [servicesOpen, setServicesOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [logoutModal, setLogoutModal] = useState(false);
 
-  const mobileLinkStyle = ({ isActive }) =>
-    `flex items-center gap-3 py-3 px-4 text-gray-900 transition duration-300 rounded-lg ${
-      isActive ? "font-semibold bg-green-50" : "hover:bg-gray-50"
-    }`;
+  const healthRef   = useRef(null);
+  const servicesRef = useRef(null);
+  const profileRef  = useRef(null);
 
-  const toggleMenu = () => setIsMenuOpen(!isMenuOpen);
-  const closeMenu = () => setIsMenuOpen(false);
-  const setMobileMenuOpen = setIsMenuOpen;
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const h = (e) => {
+      if (!healthRef.current?.contains(e.target))   setHealthOpen(false);
+      if (!servicesRef.current?.contains(e.target)) setServicesOpen(false);
+      if (!profileRef.current?.contains(e.target))  setProfileOpen(false);
+    };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
 
-  const handleLogoutClick = () => {
-    console.log("handleLogoutClick called");
-    setShowLogoutConfirm(true);
-    closeMenu();
+  // Close mobile on route change
+  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+
+  const closeAll = () => {
+    setMobileOpen(false); setHealthOpen(false);
+    setServicesOpen(false); setProfileOpen(false);
   };
 
   const confirmLogout = async () => {
-    console.log("confirmLogout called");
-    setShowLogoutConfirm(false);
-
-    try {
-      // Call backend logout API to invalidate session and destroy cookies
-      const response = await fetch("/rapid-stack--backend/api/logout.php", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        credentials: "include", // Send cookies
-        body: JSON.stringify({ token }),
-      });
-      console.log("Logout API response:", response.status);
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log("Logout API success:", data);
-      }
-    } catch (error) {
-      console.error("Error calling logout API:", error);
-    }
-
-    // Clear all localStorage data
-    localStorage.clear();
-
-    // Clear all browser cookies by setting them to expire
-    document.cookie.split(";").forEach((c) => {
-      document.cookie = c
-        .replace(/^ +/, "")
-        .replace(/=.*/, `=;expires=${new Date().toUTCString()};path=/`);
-    });
-
-    // Clear session storage
-    sessionStorage.clear();
-
-    // Clear local auth state
+    setLogoutModal(false);
     await logout();
-
-    // Small delay to ensure everything is cleared
-    await new Promise((resolve) => setTimeout(resolve, 500));
-
-    // Redirect to login page
-    console.log("Redirecting to login page...");
-    window.location.href =
-      "http://localhost/rapid-stack--backend/public/index.html";
+    navigate("/login");
   };
+
+  // Check if any child route is active
+  const healthActive = HEALTH_MENU.some(l => location.pathname === l.to);
+  const servicesActive = SERVICES_MENU.some(l => location.pathname === l.to);
+
+  const avatar = user?.photoURL
+    ? <img src={user.photoURL} alt="avatar" className="w-8 h-8 rounded-full object-cover ring-2 ring-green-300" />
+    : (
+      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-green-400 to-green-700 flex items-center justify-center text-white text-sm font-bold shadow-md">
+        {user?.name?.[0]?.toUpperCase() || "U"}
+      </div>
+    );
 
   return (
     <>
-      <nav className="bg-white border-b border-gray-200 py-2.5 shadow-sm relative z-40">
-        <div className="flex items-center justify-between max-w-7xl px-4 mx-auto">
-          {/* Left Side - Logo */}
-          <NavLink
-            to="/"
-            className="flex items-center gap-2"
-            onClick={closeMenu}
-          >
-            <img
-              src="src/assets/logo1.png"
-              alt="Logo"
-              className="h-10 w-10 sm:h-12 sm:w-12"
-            />
-            <h2 className="text-yellow-100 text-xl font-semibold tracking-tight flex flex-col">
-              <span className="text-green-500 text-lg sm:text-2xl">
-                Eco-Vital
-              </span>
-              <span className="text-green-400 text-sm sm:text-base">
-                HealthCare
-              </span>
-            </h2>
-          </NavLink>
+      {/* ── Main bar ── */}
+      <nav className="bg-white/95 dark:bg-gray-900/95 backdrop-blur-md border-b border-gray-200 dark:border-gray-800 sticky top-0 z-40 transition-colors duration-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="flex items-center justify-between h-16">
 
-          {/* Center - NavLinks (Desktop Only) */}
-          <ul className="hidden lg:flex items-center space-x-6 absolute left-1/2 transform -translate-x-1/2">
-            <li>
-              <NavLink
-                to="/"
-                className={linkStyle}
-                style={({ isActive }) => ({
-                  color: isActive ? "#238b45" : undefined,
-                })}
-              >
-                <LayoutDashboard size={18} />
-                Dashboard
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/water"
-                className={linkStyle}
-                style={({ isActive }) => ({
-                  color: isActive ? "#238b45" : undefined,
-                })}
-              >
-                <Droplets size={18} />
-                Water
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/exercise"
-                className={linkStyle}
-                style={({ isActive }) => ({
-                  color: isActive ? "#238b45" : undefined,
-                })}
-              >
-                <Dumbbell size={18} />
-                Exercise
-              </NavLink>
-            </li>
-            <li>
-              <NavLink
-                to="/tips"
-                className={linkStyle}
-                style={({ isActive }) => ({
-                  color: isActive ? "#238b45" : undefined,
-                })}
-              >
-                <Lightbulb size={18} />
-                Tips
-              </NavLink>
-            </li>
+            {/* Logo */}
+            <NavLink to="/" onClick={closeAll} className="flex items-center gap-2.5 shrink-0 group">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-green-500 to-green-700 flex items-center justify-center text-white text-lg shadow-md group-hover:shadow-green-200 transition-shadow">
+                🌿
+              </div>
+              <div className="hidden sm:block leading-tight">
+                <p className="text-green-700 dark:text-green-400 font-extrabold text-base tracking-tight">Eco-Vital</p>
+                <p className="text-green-400 dark:text-green-600 text-[10px] font-medium -mt-0.5">HealthCare</p>
+              </div>
+            </NavLink>
 
-            {/* Dropdown - Services */}
-            <li className="relative">
-              <button
-                onClick={() => setOpenDropdown(!openDropdown)}
-                className="flex items-center gap-2 py-2 px-1 text-gray-900 hover:text-green-500 transition duration-300"
-              >
-                <span>Services</span>
-                <ChevronDown size={16} />
-              </button>
-              {openDropdown && (
-                <ul className="absolute left-0 mt-2 w-48 bg-white border border-gray-200 rounded shadow-lg z-10">
-                  <li>
-                    <NavLink
-                      to="/symptom-checker"
-                      className="block px-4 py-2 hover:bg-green-50 hover:text-green-600 text-sm"
-                      onClick={() => setOpenDropdown(false)}
-                    >
-                      Health Checker AI
-                    </NavLink>
-                  </li>
-                  <li>
-                    <NavLink
-                      to="/ambulance-booking"
-                      className="block px-4 py-2 hover:bg-green-50 hover:text-green-600 text-sm"
-                      onClick={() => setOpenDropdown(false)}
-                    >
-                      Ambulance Booking
-                    </NavLink>
-                  </li>
-                  <li>
-                    <NavLink
-                      to="/support"
-                      className="block px-4 py-2 hover:bg-green-50 hover:text-green-600 text-sm"
-                      onClick={() => setOpenDropdown(false)}
-                    >
-                      Other
-                    </NavLink>
-                  </li>
-                </ul>
-              )}
-            </li>
-          </ul>
+            {/* ── Desktop navigation ── */}
+            <div className="hidden lg:flex items-center gap-1">
 
-          {/* Right Side - User + Logout (Desktop) & Hamburger (Mobile) */}
-          <div className="flex items-center gap-3">
-            {/* User Info & Logout - Desktop Only */}
-            <div className="hidden md:flex items-center gap-4">
-              <span className="text-gray-900 font-medium">
-                {user ? `Hi, ${user.name}` : "Not logged in"}
-              </span>
-              {user && (
-                <button
-                  className="text-white font-medium rounded-lg text-sm px-4 py-2 transition hover:opacity-90"
-                  style={{ backgroundColor: "#238b45" }}
-                  onClick={handleLogoutClick}
+              {/* Primary links */}
+              {PRIMARY.map((l) => (
+                <NavLink key={l.to} to={l.to} end={l.end}
+                  className={({ isActive }) =>
+                    `flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 ${
+                      isActive
+                        ? "bg-green-50 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                        : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+                    }`
+                  }
                 >
-                  Logout
+                  <span className="text-sm">{l.icon}</span>
+                  {l.label}
+                </NavLink>
+              ))}
+
+              {/* Divider */}
+              <div className="w-px h-5 bg-gray-200 dark:bg-gray-700 mx-1" />
+
+              {/* Health & Wellness dropdown */}
+              <div ref={healthRef} className="relative">
+                <button
+                  onClick={() => { setHealthOpen(!healthOpen); setServicesOpen(false); }}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 ${
+                    healthOpen || healthActive
+                      ? "bg-green-50 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                      : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+                  }`}
+                >
+                  <span className="text-sm">❤️</span>
+                  Health
+                  <ChevronDown size={14} className={`transition-transform duration-200 ${healthOpen ? "rotate-180" : ""}`} />
                 </button>
-              )}
+
+                {healthOpen && (
+                  <div className="absolute left-0 top-full mt-2 w-72 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl z-50 p-2">
+                    <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-3 pt-1 pb-2">
+                      Health & Wellness
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {HEALTH_MENU.map((item) => (
+                        <NavLink key={item.to} to={item.to}
+                          onClick={() => setHealthOpen(false)}
+                          className={({ isActive }) =>
+                            `flex items-start gap-2.5 p-2.5 rounded-xl transition-all duration-150 group ${
+                              isActive
+                                ? "bg-green-50 dark:bg-green-900/40"
+                                : "hover:bg-gray-50 dark:hover:bg-gray-800"
+                            }`
+                          }
+                        >
+                          <span className="text-xl mt-0.5">{item.icon}</span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 leading-tight">{item.label}</p>
+                            <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 leading-tight">{item.desc}</p>
+                          </div>
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Services dropdown */}
+              <div ref={servicesRef} className="relative">
+                <button
+                  onClick={() => { setServicesOpen(!servicesOpen); setHealthOpen(false); }}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 ${
+                    servicesOpen || servicesActive
+                      ? "bg-green-50 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                      : "text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+                  }`}
+                >
+                  <span className="text-sm">🛠️</span>
+                  Services
+                  <ChevronDown size={14} className={`transition-transform duration-200 ${servicesOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {servicesOpen && (
+                  <div className="absolute left-0 top-full mt-2 w-72 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl z-50 p-2">
+                    <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider px-3 pt-1 pb-2">
+                      Services
+                    </p>
+                    {SERVICES_MENU.map((item) => (
+                      <NavLink key={item.to} to={item.to}
+                        onClick={() => setServicesOpen(false)}
+                        className={({ isActive }) =>
+                          `flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-150 ${
+                            isActive
+                              ? "bg-green-50 dark:bg-green-900/40"
+                              : "hover:bg-gray-50 dark:hover:bg-gray-800"
+                          }`
+                        }
+                      >
+                        <span className="text-2xl w-8 flex-shrink-0 text-center">{item.icon}</span>
+                        <div>
+                          <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">{item.label}</p>
+                          <p className="text-[11px] text-gray-400 dark:text-gray-500">{item.desc}</p>
+                        </div>
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Hamburger Button - Mobile & Tablet Only */}
-            <button
-              onClick={toggleMenu}
-              className="lg:hidden p-2 rounded-lg hover:bg-gray-100 transition-colors"
-              aria-label="Toggle menu"
-            >
-              {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
-            </button>
+            {/* ── Right side actions ── */}
+            <div className="flex items-center gap-1">
+              {/* Dark mode */}
+              <button onClick={toggleDark}
+                className="p-2 rounded-xl text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                aria-label="Toggle theme"
+              >
+                {dark ? <Sun size={18} className="text-yellow-400" /> : <Moon size={18} />}
+              </button>
+
+              {/* Notifications */}
+              <NotificationBell />
+
+              {/* Profile — desktop */}
+              <div ref={profileRef} className="hidden md:block relative ml-1">
+                <button
+                  onClick={() => setProfileOpen(!profileOpen)}
+                  className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                >
+                  {avatar}
+                  <div className="hidden xl:block text-left max-w-28">
+                    <p className="text-sm font-semibold text-gray-800 dark:text-gray-100 truncate leading-tight">{user?.name}</p>
+                    <p className="text-[10px] text-gray-400 truncate leading-tight">{user?.email}</p>
+                  </div>
+                  <ChevronDown size={13} className={`text-gray-400 transition-transform duration-200 ${profileOpen ? "rotate-180" : ""}`} />
+                </button>
+
+                {profileOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-56 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl z-50 overflow-hidden">
+                    {/* User info header */}
+                    <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
+                      {avatar}
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-gray-900 dark:text-white truncate">{user?.name}</p>
+                        <p className="text-xs text-gray-400 truncate">{user?.email}</p>
+                      </div>
+                    </div>
+                    <div className="p-1.5">
+                      <NavLink to="/profile" onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition font-medium"
+                      >
+                        <User size={16} className="text-gray-400" /> My Profile
+                      </NavLink>
+                      <NavLink to="/goals" onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition font-medium"
+                      >
+                        <Settings size={16} className="text-gray-400" /> Health Goals
+                      </NavLink>
+                      <div className="h-px bg-gray-100 dark:bg-gray-800 my-1" />
+                      <button
+                        onClick={() => { setProfileOpen(false); setLogoutModal(true); }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition font-medium text-left"
+                      >
+                        <LogOut size={16} /> Sign Out
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Hamburger — mobile */}
+              <button
+                onClick={() => setMobileOpen(!mobileOpen)}
+                className="lg:hidden p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition ml-1"
+                aria-label="Menu"
+              >
+                {mobileOpen
+                  ? <X size={22} className="text-gray-700 dark:text-gray-300" />
+                  : <Menu size={22} className="text-gray-700 dark:text-gray-300" />}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Mobile Menu Dropdown */}
-        <div
-          className={`lg:hidden overflow-hidden transition-all duration-300 ease-in-out ${
-            isMenuOpen ? "max-h-125 opacity-100" : "max-h-0 opacity-0"
-          }`}
-        >
-          <div className="px-4 pt-2 pb-4 border-t border-gray-100 mt-2">
-            {/* Mobile Nav Links */}
-            <ul className="space-y-1">
-              <li>
-                <NavLink
-                  to="/"
-                  className={mobileLinkStyle}
-                  style={({ isActive }) => ({
-                    color: isActive ? "#238b45" : undefined,
-                  })}
-                  onClick={closeMenu}
-                >
-                  <LayoutDashboard size={20} />
-                  Dashboard
-                </NavLink>
-              </li>
-              <li>
-                <NavLink
-                  to="/water"
-                  className={mobileLinkStyle}
-                  style={({ isActive }) => ({
-                    color: isActive ? "#238b45" : undefined,
-                  })}
-                  onClick={closeMenu}
-                >
-                  <Droplets size={20} />
-                  Water Intake
-                </NavLink>
-              </li>
-              <li>
-                <NavLink
-                  to="/exercise"
-                  className={mobileLinkStyle}
-                  style={({ isActive }) => ({
-                    color: isActive ? "#238b45" : undefined,
-                  })}
-                  onClick={closeMenu}
-                >
-                  <Dumbbell size={20} />
-                  Exercise
-                </NavLink>
-              </li>
-              <li>
-                <NavLink
-                  to="/tips"
-                  className={mobileLinkStyle}
-                  style={({ isActive }) => ({
-                    color: isActive ? "#238b45" : undefined,
-                  })}
-                  onClick={closeMenu}
-                >
-                  <Lightbulb size={20} />
-                  Tips
-                </NavLink>
-              </li>
+        {/* ── Mobile menu ── */}
+        <div className={`lg:hidden transition-all duration-300 ease-in-out overflow-hidden ${mobileOpen ? "max-h-screen opacity-100" : "max-h-0 opacity-0"}`}>
+          <div className="border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 px-4 py-3 space-y-1">
 
-              {/* Mobile Dropdown */}
-              <li>
-                <button
-                  onClick={() => setOpenDropdown(!openDropdown)}
-                  className="w-full flex items-center gap-2 py-2 px-3 rounded text-gray-900 hover:bg-gray-100"
-                >
-                  Services
-                  <ChevronDown
-                    size={16}
-                    className={`ml-auto transition ${
-                      openDropdown ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-                {openDropdown && (
-                  <ul className="mt-2 ml-4 border-l-2 border-gray-300 space-y-1">
-                    <li>
-                      <NavLink
-                        to="/appointment"
-                        className="block py-2 px-3 text-sm text-gray-700 hover:text-green-600 hover:bg-green-50 rounded"
-                        onClick={() => {
-                          setOpenDropdown(false);
-                          setMobileMenuOpen(false);
-                        }}
-                      >
-                        Appointment Booking
-                      </NavLink>
-                    </li>
-                    <li>
-                      <NavLink
-                        to="/ambulance-booking"
-                        className="block py-2 px-3 text-sm text-gray-700 hover:text-green-600 hover:bg-green-50 rounded"
-                        onClick={() => {
-                          setOpenDropdown(false);
-                          setMobileMenuOpen(false);
-                        }}
-                      >
-                        Ambulance Booking
-                      </NavLink>
-                    </li>
-                    <li>
-                      <NavLink
-                        to="/support"
-                        className="block py-2 px-3 text-sm text-gray-700 hover:text-green-600 hover:bg-green-50 rounded"
-                        onClick={() => {
-                          setOpenDropdown(false);
-                          setMobileMenuOpen(false);
-                        }}
-                      >
-                        Other
-                      </NavLink>
-                    </li>
-                  </ul>
-                )}
-              </li>
-            </ul>
+            {/* Primary */}
+            {PRIMARY.map((l) => (
+              <NavLink key={l.to} to={l.to} end={l.end}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                    isActive
+                      ? "bg-green-50 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                  }`
+                }
+              >
+                <span className="text-lg">{l.icon}</span> {l.label}
+              </NavLink>
+            ))}
 
-            {/* Mobile User Info & Logout */}
-            <div className="md:hidden flex items-center justify-between mt-4 pt-4 border-t border-gray-100">
-              <span className="text-gray-900 font-medium text-sm">
-                {user ? `Hi, ${user.name}` : "Not logged in"}
-              </span>
-              {user && (
-                <button
-                  className="text-white font-medium rounded-lg text-sm px-4 py-2 transition hover:opacity-90"
-                  style={{ backgroundColor: "#238b45" }}
-                  onClick={handleLogoutClick}
-                >
-                  Logout
-                </button>
-              )}
+            {/* Health section */}
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 pt-3 pb-1">Health & Wellness</p>
+            {HEALTH_MENU.map((l) => (
+              <NavLink key={l.to} to={l.to}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                    isActive
+                      ? "bg-green-50 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                  }`
+                }
+              >
+                <span className="text-lg">{l.icon}</span> {l.label}
+              </NavLink>
+            ))}
+
+            {/* Services section */}
+            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider px-3 pt-3 pb-1">Services</p>
+            {SERVICES_MENU.map((l) => (
+              <NavLink key={l.to} to={l.to}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                    isActive
+                      ? "bg-green-50 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
+                  }`
+                }
+              >
+                <span className="text-lg">{l.icon}</span> {l.label}
+              </NavLink>
+            ))}
+
+            {/* User footer */}
+            <div className="border-t border-gray-100 dark:border-gray-800 mt-2 pt-3 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                {avatar}
+                <div>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">{user?.name}</p>
+                  <p className="text-xs text-gray-400 truncate max-w-40">{user?.email}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => { setLogoutModal(true); setMobileOpen(false); }}
+                className="flex items-center gap-1.5 text-sm text-red-500 font-semibold px-3 py-1.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-900/20 transition"
+              >
+                <LogOut size={15} /> Logout
+              </button>
             </div>
           </div>
         </div>
       </nav>
 
-      {/* Mobile Menu Overlay */}
-      {isMenuOpen && (
-        <div
-          className="fixed inset-0 bg-black/20 z-30 lg:hidden"
-          onClick={closeMenu}
-        />
+      {/* Mobile backdrop */}
+      {mobileOpen && (
+        <div className="fixed inset-0 bg-black/20 backdrop-blur-sm z-30 lg:hidden" onClick={closeAll} />
       )}
 
-      {/* Floating QR Scanner Button */}
+      {/* QR FAB */}
       <button
-        onClick={() => {
-          navigate("/scanner");
-          closeMenu();
-        }}
-        className="fixed bottom-6 right-6 z-50 w-12 h-12 sm:w-14 sm:h-14 bg-indigo-600 
-                   hover:bg-indigo-700 text-white rounded-full shadow-lg 
-                   hover:scale-110 active:scale-95 transition-all duration-200
-                   flex items-center justify-center group"
+        onClick={() => { navigate("/scanner"); closeAll(); }}
+        className="fixed bottom-6 right-6 z-50 w-14 h-14 bg-gradient-to-br from-indigo-500 to-indigo-700 hover:from-indigo-600 hover:to-indigo-800 text-white rounded-2xl shadow-xl hover:shadow-indigo-200 hover:scale-110 active:scale-95 transition-all duration-200 flex items-center justify-center group"
+        aria-label="QR Scanner"
       >
-        <MdQrCodeScanner className="text-xl sm:text-2xl group-hover:rotate-12 transition-transform" />
-
-        {/* Tooltip - Hidden on mobile */}
-        <span
-          className="absolute right-16 bg-gray-900 text-white text-xs 
-                      px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 
-                      transition-opacity whitespace-nowrap hidden sm:block"
-        >
-          Scan QR / Barcode
+        <MdQrCodeScanner className="text-2xl group-hover:rotate-12 transition-transform duration-200" />
+        <span className="absolute right-16 bg-gray-900/90 text-white text-xs px-3 py-1.5 rounded-xl opacity-0 group-hover:opacity-100 transition-all duration-200 whitespace-nowrap hidden sm:block shadow-lg">
+          QR Scanner
         </span>
-
-        {/* Pulse ring */}
-        <span
-          className="absolute w-full h-full rounded-full border-2 
-                      border-indigo-400 animate-ping opacity-30"
-        />
+        <span className="absolute inset-0 rounded-2xl border-2 border-indigo-400 animate-ping opacity-20" />
       </button>
 
-      {/* Logout Confirmation Modal */}
-      {showLogoutConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-          <div className="bg-white rounded-lg shadow-lg p-6 w-80">
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">
-              Confirm Logout
-            </h3>
-            <p className="text-gray-600 mb-6">
-              Are you sure you want to log out?
+      {/* Logout modal */}
+      {logoutModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-800 p-6 w-full max-w-sm">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
+                <LogOut size={18} className="text-red-500" />
+              </div>
+              <div>
+                <h3 className="font-bold text-gray-900 dark:text-white">Sign Out</h3>
+                <p className="text-xs text-gray-400">You'll need to sign in again</p>
+              </div>
+            </div>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-5">
+              Are you sure you want to sign out of Eco-Vital?
             </p>
-            <div className="flex justify-end gap-3">
-              <button
-                className="px-4 py-2 text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 transition"
-                onClick={() => setShowLogoutConfirm(false)}
+            <div className="flex gap-3">
+              <button onClick={() => setLogoutModal(false)}
+                className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded-xl text-sm font-semibold hover:bg-gray-200 dark:hover:bg-gray-700 transition"
               >
-                No
+                Cancel
               </button>
-              <button
-                className="px-4 py-2 text-white bg-red-600 rounded-lg hover:bg-red-700 transition"
-                onClick={confirmLogout}
+              <button onClick={confirmLogout}
+                className="flex-1 py-2.5 bg-red-500 hover:bg-red-600 text-white rounded-xl text-sm font-semibold transition shadow-sm"
               >
-                Yes
+                Sign Out
               </button>
             </div>
           </div>
@@ -441,6 +408,4 @@ const NavBar = () => {
       )}
     </>
   );
-};
-
-export default NavBar;
+}

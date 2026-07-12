@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import React, { useState, useEffect, useCallback } from "react";
 import { Line } from "react-chartjs-2";
+import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -11,164 +12,73 @@ import {
   Tooltip,
 } from "chart.js";
 import { useAuth } from "../context/AuthContext";
-import { API_BASE } from "../config/api";
-import Footer from "../components/Navbar/Footer";
+import { waterService, exerciseService, medicineService } from "../firebase/firestore";
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Filler,
-  Tooltip,
-);
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip);
+
+const DAILY_TIPS = [
+  "Drink 8 glasses of water daily for a healthier you! 💧",
+  "A 30-minute walk can boost your mood and energy. 🚶",
+  "Eating more greens helps reduce inflammation. 🥦",
+  "Sleep 7–9 hours to let your body recover. 🌙",
+  "Deep breathing for 5 minutes reduces stress significantly. 🧘",
+  "Standing and stretching every hour improves circulation. 🙆",
+];
+
+function buildLabels(days) {
+  const today = new Date();
+  return Array.from({ length: days }, (_, i) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - (days - 1 - i));
+    return d.toLocaleDateString("en-CA");
+  });
+}
 
 export default function Dashboard() {
-  const { token, user } = useAuth();
-
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [view, setView] = useState("week");
-  const [weekWaterData, setWeekWaterData] = useState([0, 0, 0, 0, 0, 0, 0]);
-  const [monthWaterData, setMonthWaterData] = useState(new Array(30).fill(0));
-  const [weekExerciseData, setWeekExerciseData] = useState([
-    0, 0, 0, 0, 0, 0, 0,
-  ]);
-  const [monthExerciseData, setMonthExerciseData] = useState(
-    new Array(30).fill(0),
+  const [waterArr, setWaterArr] = useState([]);
+  const [exerciseArr, setExerciseArr] = useState([]);
+  const [expiringMeds, setExpiringMeds] = useState([]);
+  const [tip] = useState(() => DAILY_TIPS[Math.floor(Math.random() * DAILY_TIPS.length)]);
+
+  const days = view === "week" ? 7 : 30;
+  const labels = buildLabels(days);
+
+  const refresh = useCallback(async () => {
+    if (!user?.uid) return;
+    const wMap = await waterService.aggregate(user.uid, days);
+    const eMap = await exerciseService.aggregate(user.uid, days);
+    const dateLabels = buildLabels(days);
+    setWaterArr(dateLabels.map((d) => parseFloat(((wMap[d] || 0) / 1000).toFixed(2))));
+    setExerciseArr(dateLabels.map((d) => eMap[d] || 0));
+    setExpiringMeds(await medicineService.expiringSoon(user.uid, 30));
+  }, [user, days]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const totalWater = waterArr.reduce((a, b) => a + b, 0).toFixed(2);
+  const totalExercise = exerciseArr.reduce((a, b) => a + b, 0);
+
+  const displayLabels = labels.map((d) =>
+    new Date(d + "T00:00").toLocaleDateString("en-US", { month: "short", day: "2-digit" }),
   );
-  const [loading, setLoading] = useState(true);
-
-  // Generate labels dynamically
-  const today = new Date();
-  const weekLabels = Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(today);
-    date.setDate(date.getDate() - (6 - i));
-    return date.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
-  });
-
-  const monthLabels = Array.from({ length: 30 }, (_, i) => {
-    const date = new Date(today);
-    date.setDate(date.getDate() - (29 - i));
-    return date.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
-  });
-
-  const isWeek = view === "week";
-  const waterData = isWeek ? weekWaterData : monthWaterData;
-  const exerciseData = isWeek ? weekExerciseData : monthExerciseData;
-  const labels = isWeek ? weekLabels : monthLabels;
-
-  // Fetch real water intake and exercise data from database
-  useEffect(() => {
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-    fetchWaterData();
-    fetchExerciseData();
-  }, [token, view]);
-
-  const fetchWaterData = async () => {
-    try {
-      setLoading(true);
-      console.log("Fetching water data with token:", token);
-      const days = isWeek ? 7 : 30;
-
-      const response = await fetch(
-        `${API_BASE}/water_intake.php?days=${days}&token=${token}`,
-      );
-      const result = await response.json();
-      console.log("Water API response:", result);
-
-      if (result.success && Array.isArray(result.data)) {
-        // Create a map of date -> amount in liters
-        const waterMap = {};
-        result.data.forEach((item) => {
-          waterMap[item.date] = parseFloat(item.total) / 1000;
-        });
-
-        // Generate array matching the labels order (oldest to newest)
-        const dataArray = [];
-        for (let i = 0; i < days; i++) {
-          const date = new Date(today);
-          date.setDate(date.getDate() - (days - 1 - i));
-          // Use local YYYY-MM-DD format
-          const dateStr = date.toLocaleDateString("en-CA");
-
-          dataArray.push(waterMap[dateStr] || 0);
-        }
-
-        console.log("Processed water data:", dataArray);
-        if (isWeek) {
-          setWeekWaterData(dataArray);
-        } else {
-          setMonthWaterData(dataArray);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch water data:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchExerciseData = async () => {
-    try {
-      console.log("Fetching exercise data with token:", token);
-      const days = isWeek ? 7 : 30;
-
-      const response = await fetch(
-        `${API_BASE}/exercise_todos.php?days=${days}&token=${token}`,
-      );
-      const result = await response.json();
-      console.log("Exercise API response:", result);
-
-      if (result.success && Array.isArray(result.data)) {
-        // Create a map of date -> total time
-        const exerciseMap = {};
-        result.data.forEach((item) => {
-          exerciseMap[item.date] = parseInt(item.total) || 0;
-        });
-
-        // Generate array matching the labels order (oldest to newest)
-        const dataArray = [];
-        for (let i = 0; i < days; i++) {
-          const date = new Date(today);
-          date.setDate(date.getDate() - (days - 1 - i));
-          // Use local YYYY-MM-DD format
-          const dateStr = date.toLocaleDateString("en-CA");
-
-          dataArray.push(exerciseMap[dateStr] || 0);
-        }
-
-        console.log("Processed exercise data:", dataArray);
-        if (isWeek) {
-          setWeekExerciseData(dataArray);
-        } else {
-          setMonthExerciseData(dataArray);
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch exercise data:", error);
-    }
-  };
-
-  const totalWater = waterData.reduce((a, b) => a + b, 0).toFixed(2);
-  const totalExercise = exerciseData.reduce((a, b) => a + b, 0);
-  const periodLabel = isWeek ? "This Week" : "This Month";
 
   const chartData = {
-    labels,
+    labels: displayLabels,
     datasets: [
       {
-        data: waterData,
-        borderColor: "#238b45",
-        backgroundColor: "rgba(35,139,69,0.15)",
+        data: waterArr,
+        borderColor: "#16a34a",
+        backgroundColor: "rgba(22,163,74,0.12)",
         borderWidth: 3,
-        pointBackgroundColor: "#238b45",
+        pointBackgroundColor: "#16a34a",
         pointBorderColor: "#fff",
-        pointBorderWidth: isWeek ? 3 : 2,
-        pointRadius: isWeek ? 6 : 3,
+        pointBorderWidth: view === "week" ? 3 : 2,
+        pointRadius: view === "week" ? 6 : 3,
         fill: true,
-        tension: 0.3,
+        tension: 0.35,
       },
     ],
   };
@@ -178,40 +88,35 @@ export default function Dashboard() {
     maintainAspectRatio: false,
     plugins: { legend: { display: false } },
     scales: {
-      x: {
-        grid: { color: "#e8f5e9" },
-        ticks: { color: "#4a7c59", maxTicksLimit: isWeek ? 7 : 10 },
-      },
-      y: {
-        min: 0,
-        grid: { color: "#e8f5e9" },
-        ticks: { color: "#4a7c59" },
-      },
+      x: { grid: { color: "#e8f5e9" }, ticks: { color: "#4a7c59", maxTicksLimit: view === "week" ? 7 : 10 } },
+      y: { min: 0, grid: { color: "#e8f5e9" }, ticks: { color: "#4a7c59" } },
     },
   };
 
+  const cardVariants = {
+    hidden: { opacity: 0, y: 20 },
+    visible: (i) => ({ opacity: 1, y: 0, transition: { delay: i * 0.1 } }),
+  };
+
   return (
-    <div className="min-h-screen bg-linear-to-b from-green-100 via-green-50 to-lime-50 font-sans">
-      <div className="p-6">
+    <div className="min-h-screen bg-gradient-to-b from-green-100 via-green-50 to-lime-50 p-4 md:p-6">
+      <div className="max-w-6xl mx-auto">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between mb-6">
           <div>
-            <h1 className="text-4xl font-extrabold text-green-700">
-              {" "}
-              Dashboard
-            </h1>
-            <p className="text-sm text-green-600 mt-1">
-              Track your eco-friendly lifestyle
+            <h1 className="text-4xl font-extrabold text-green-700">Dashboard</h1>
+            <p className="text-sm text-green-500 mt-1">
+              {user ? `Welcome back, ${user.name}! 👋` : "Track your eco-friendly lifestyle"}
             </p>
           </div>
-          <div className="flex gap-1 bg-white border border-green-200 rounded-xl p-1">
+          <div className="flex gap-1 bg-white border border-green-200 rounded-xl p-1 mt-2">
             {["Week", "Month"].map((t) => (
               <button
                 key={t}
                 onClick={() => setView(t.toLowerCase())}
                 className={`rounded-lg px-4 py-1.5 text-sm font-bold cursor-pointer transition-all duration-200 ${
                   view === t.toLowerCase()
-                    ? "bg-linear-to-br from-green-700 to-green-500 text-white shadow-md"
+                    ? "bg-green-600 text-white shadow-md"
                     : "bg-transparent text-green-700 hover:bg-green-50"
                 }`}
               >
@@ -221,90 +126,99 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Cards */}
-        <div className="flex flex-wrap gap-4 mb-8">
-          {/* Water Card */}
-          <div className="flex-1 min-w-62.5 bg-linear-to-br from-white to-green-50 border border-green-200 rounded-2xl p-5 min-h-40  hover-scale ">
-            <div className="flex justify-between">
-              <span className="font-bold text-lg text-green-700">
-                Water Intake
-              </span>
-              <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-3xl">
-                💧
+        {/* Stat Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+          {[
+            { emoji: "💧", label: "Water Intake", value: `${totalWater}L`, sub: `Total ${view === "week" ? "This Week" : "This Month"}`, path: "/water" },
+            { emoji: "🏃", label: "Exercise", value: `${totalExercise} min`, sub: `Total ${view === "week" ? "This Week" : "This Month"}`, path: "/exercise" },
+            { emoji: "💡", label: "Daily Tip", value: null, sub: tip, path: "/tips" },
+          ].map((card, i) => (
+            <motion.div
+              key={card.label}
+              custom={i}
+              variants={cardVariants}
+              initial="hidden"
+              animate="visible"
+              onClick={() => navigate(card.path)}
+              className={`rounded-2xl p-5 border cursor-pointer hover:shadow-lg transition-shadow ${
+                i === 2
+                  ? "bg-gradient-to-br from-green-700 to-green-500 text-white border-transparent"
+                  : "bg-white border-green-100"
+              }`}
+            >
+              <div className="flex justify-between items-start">
+                <span className={`font-bold text-lg ${i === 2 ? "text-white" : "text-green-700"}`}>{card.label}</span>
+                <span className="text-3xl">{card.emoji}</span>
               </div>
-            </div>
-            <div className="font-extrabold text-4xl text-green-900 mt-3">
-              {totalWater}L
-            </div>
-            <p className="text-green-400 text-sm">Total {periodLabel}</p>
-          </div>
-
-          {/* Exercise Card */}
-          <div className="flex-1 min-w-62.5 bg-linear-to-br from-white to-green-50 border border-green-200 rounded-2xl p-5 min-h-40  hover-scale ">
-            <div className="flex justify-between">
-              <span className="font-bold text-lg text-green-700">Exercise</span>
-              <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-3xl">
-                🏃
-              </div>
-            </div>
-            <div className="font-extrabold text-4xl text-green-900 mt-3">
-              {totalExercise} min
-            </div>
-            <p className="text-green-400 text-sm">Total {periodLabel}</p>
-          </div>
-
-          {/* Daily Tip Card */}
-          <div className="flex-1 min-w-62.5 bg-linear-to-br from-green-700 to-green-500 rounded-2xl p-5 min-h-40 text-white hover-scale ">
-            <div className="flex justify-between">
-              <span className="font-bold text-lg">Daily Tip</span>
-              <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center text-3xl">
-                💡
-              </div>
-            </div>
-            <div className="font-semibold text-[17px] leading-snug mt-3">
-              "Drink 8 glasses of water daily for a healthier you!"
-            </div>
-            <p className="text-white/70 text-sm mt-1">Wellness Quote</p>
-          </div>
+              {card.value && (
+                <div className={`font-extrabold text-4xl mt-3 ${i === 2 ? "text-white" : "text-green-900"}`}>
+                  {card.value}
+                </div>
+              )}
+              <p className={`text-sm mt-2 leading-snug ${i === 2 ? "text-green-100" : "text-gray-400"}`}>{card.sub}</p>
+            </motion.div>
+          ))}
         </div>
 
-        {/* Medicine Alerts */}
-        <div className="bg-white border border-green-200 rounded-2xl p-6 mb-8">
+        {/* Medicine Expiry Alerts */}
+        <div className="bg-white border border-green-100 rounded-2xl p-6 mb-8 shadow-sm">
           <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center text-lg">
-              💊
-            </div>
-            <h2 className="font-bold text-xl text-green-700">
-              Medicine Expiry Alerts
-            </h2>
+            <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center text-xl">💊</div>
+            <h2 className="font-bold text-xl text-green-700">Medicine Expiry Alerts</h2>
+            <button
+              onClick={() => navigate("/scanner")}
+              className="ml-auto text-xs bg-green-50 border border-green-200 text-green-700 px-3 py-1.5 rounded-lg hover:bg-green-100 transition"
+            >
+              + Scan Medicine
+            </button>
           </div>
-          <div className="flex flex-col items-center py-10 text-green-300">
-            <div className="text-6xl mb-3">📋</div>
-            <div className="font-semibold text-lg">
-              No Medicine Expiring Soon
+
+          {expiringMeds.length === 0 ? (
+            <div className="flex flex-col items-center py-8 text-green-200">
+              <span className="text-5xl mb-3">📋</span>
+              <p className="font-semibold text-green-400">No medicines expiring soon</p>
+              <p className="text-sm text-green-300 mt-1">All up to date</p>
             </div>
-            <p className="text-green-200 text-sm mt-1.5">
-              All your medicines are up to date
-            </p>
-          </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 gap-3">
+              {expiringMeds.map((med) => {
+                const daysLeft = Math.ceil(
+                  (new Date(med.expiry_date) - new Date()) / 864e5,
+                );
+                const urgent = daysLeft <= 7;
+                return (
+                  <div
+                    key={med.id}
+                    className={`flex items-center gap-3 p-4 rounded-xl border ${
+                      urgent ? "bg-red-50 border-red-200" : "bg-yellow-50 border-yellow-200"
+                    }`}
+                  >
+                    <span className="text-2xl">{urgent ? "🚨" : "⚠️"}</span>
+                    <div>
+                      <p className="font-semibold text-gray-800">{med.medicine_name}</p>
+                      <p className={`text-xs font-medium ${urgent ? "text-red-500" : "text-yellow-600"}`}>
+                        Expires {new Date(med.expiry_date).toLocaleDateString()} ({daysLeft}d)
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Chart */}
-        <div className="bg-white border border-green-200 rounded-2xl p-6">
+        <div className="bg-white border border-green-100 rounded-2xl p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between mb-5">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-green-100 flex items-center justify-center text-lg">
-                💧
-              </div>
-              <h2 className="font-bold text-xl text-green-700">
-                Water Intake (Liters)
-              </h2>
+              <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center text-xl">💧</div>
+              <h2 className="font-bold text-xl text-green-700">Water Intake (Liters)</h2>
             </div>
-            <span className="bg-green-100 text-green-700 text-xs font-semibold px-3 py-1 rounded-full">
-              {periodLabel}
+            <span className="bg-green-50 text-green-700 text-xs font-semibold px-3 py-1 rounded-full border border-green-200">
+              {view === "week" ? "This Week" : "This Month"}
             </span>
           </div>
-          <div className="h-65">
+          <div style={{ height: 260 }}>
             <Line data={chartData} options={chartOptions} />
           </div>
         </div>
